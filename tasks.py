@@ -33,7 +33,7 @@ def order_robots_from_RobotSpareBin():
         ):
             raise ValueError("Expected a nonempty batch with unique positive order numbers")
 
-        browser.configure(headless=True, screenshot="off")
+        browser.configure(headless=False, screenshot="on")
         browser.goto(f"{SITE}/#/robot-order")
         page = browser.page()
         pdf = PDF()
