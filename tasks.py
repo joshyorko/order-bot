@@ -1,171 +1,99 @@
-from robocorp.tasks import task
-from robocorp import browser
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile, ZIP_DEFLATED
 
+import pandas as pd
+from actions.robot_utils import ProgressTracker, Redactor, RobotLog, runtime_logging
+from robocorp import browser, log
+from robocorp.tasks import get_output_dir, task
 from RPA.HTTP import HTTP
 from RPA.PDF import PDF
-import pandas as pd
-from pathlib import Path
-import shutil
-from time import sleep
 
 
-pdf = PDF()
-
-
-website = "https://robotsparebinindustries.com/#/robot-order"
+SITE = "https://robotsparebinindustries.com"
+MAX_ATTEMPTS = 8
+logger = RobotLog(Redactor(keys=["address"]))
 
 
 @task
 def order_robots_from_RobotSpareBin():
-    """Orders robots from the RobotSpareBin website."""
-    browser.configure(screenshot="only-on-failure")
-    download_csv_file()
-    open_robot_order_website()
-    close_annoying_modal()
-    orders = get_orders()
-    fill_the_form(orders)
-    archive_receipts()
+    """Order the demo robots and publish a complete batch of illustrated receipts."""
+    output = get_output_dir()
+    with runtime_logging(), log.suppress_variables(), TemporaryDirectory(dir=output) as tmp:
+        work = Path(tmp)
+        logger.info("Downloading RobotSpareBin orders")
+        csv = work / "orders.csv"
+        HTTP().download(f"{SITE}/orders.csv", target_file=str(csv))
+        orders = pd.read_csv(csv).to_dict("records")
+        numbers = [row["Order number"] for row in orders]
+        if (
+            not orders
+            or any(type(n) is not int or n <= 0 for n in numbers)
+            or len(set(numbers)) != len(numbers)
+        ):
+            raise ValueError("Expected a nonempty batch with unique positive order numbers")
 
+        browser.configure(headless=True, screenshot="off")
+        browser.goto(f"{SITE}/#/robot-order")
+        page = browser.page()
+        pdf = PDF()
+        progress = ProgressTracker("Receipts", len(orders), interval_percent=5, emit=logger.info)
+        retries = 0
+        archive = work / "receipts_archive.zip"
+        with ZipFile(archive, "w", compression=ZIP_DEFLATED) as batch:
+            for index, order in enumerate(orders, 1):
+                number = order["Order number"]
+                logger.info("Processing order %d", number)
+                if index > 1:
+                    page.locator("#order-another").click()
+                page.get_by_role("button", name="OK", exact=True).click()
+                setup_order(page, order)
+                retries += place_order(page, number)
+                receipt = save_receipt(page, pdf, output, number)
+                batch.write(receipt, receipt.name)
+                progress.update(index, detail=f"Order {number} saved")
 
-def download_csv_file():
-    """Downloads the CSV file with the orders."""
-    http = HTTP()
-    http.download("https://robotsparebinindustries.com/orders.csv", overwrite=True)
-
-
-def fill_the_form(orders_df):
-    """Fills the robot order form based on the provided orders."""
-
-    error_selector = ".alert-danger"
-    success_indicator = "#receipt"
-    page = browser.page()
-
-    orders_dict_list = orders_df.to_dict("records")
-
-    for order in orders_dict_list:
-        order_number = order["Order number"]
-        setup_order(page, order)
-
-        attempts = 0
-        max_attempts = 5
-        placed_successfully = False
-
-        while not placed_successfully and attempts < max_attempts:
-            page.click('//*[@id="order"]')
-            sleep(2)
-
-            if page.is_visible(success_indicator, timeout=10000):
-                print(f"Order {order_number} placed successfully.")
-                finalize_order(page, order_number)
-                placed_successfully = True
-            elif page.is_visible(error_selector, timeout=5000):
-                print(f"Error placing order {order_number}. Retrying...")
-                attempts += 1
-            else:
-                print(f"Order {order_number} status unclear. Retrying...")
-                attempts += 1
-
-        if not placed_successfully:
-            print(
-                f"Failed to place order {order_number} after {max_attempts} attempts."
-            )
-        reset_form_for_next_order(page)
-
-
-def finalize_order(page, order_number):
-    """Handles operations after successful order placement, like saving receipt and taking screenshots."""
-    pdf_filename = store_receipt_as_pdf(order_number)
-    screen_shot_file_name = screenshot_robot(order_number)
-    embed_screenshot_to_receipt(screen_shot_file_name, pdf_filename)
-    reset_form_for_next_order(page)
+        archive.replace(output / archive.name)
+        summary = f"Saved {len(orders)} receipts to {archive.name} after {retries} retries"
+        logger.info(summary)
+        logger.html(summary)
 
 
 def setup_order(page, order):
-    """Fill in the order form based on the provided order details."""
     page.select_option("#head", str(order["Head"]))
-    page.click(f'//*[@id="id-body-{str(order["Body"])}"]')
-    page.fill(
-        'input.form-control[type="number"][min="1"][max="6"][placeholder="Enter the part number for the legs"]',
-        str(order["Legs"]),
+    page.check(f'#id-body-{order["Body"]}')
+    page.get_by_role("spinbutton").fill(str(order["Legs"]))
+    page.fill("#address", order["Address"])
+    page.get_by_role("button", name="Preview").click()
+    page.locator("#robot-preview-image").wait_for()
+
+
+def place_order(page, number):
+    """Retry only explicit rejections. An unknown outcome must stop the batch."""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        page.locator("#order").click()
+        page.locator("#receipt, .alert-danger").first.wait_for(timeout=10000)
+        if page.locator("#receipt").is_visible():
+            return attempt - 1
+        if attempt < MAX_ATTEMPTS:
+            logger.warning(
+                "Order %d rejected. Retrying (%d/%d)", number, attempt + 1, MAX_ATTEMPTS
+            )
+    raise RuntimeError(f"Order {number} rejected after {MAX_ATTEMPTS} attempts")
+
+
+def save_receipt(page, pdf, output, number):
+    receipts = output / "receipts"
+    screenshots = output / "screenshots"
+    receipts.mkdir(exist_ok=True)
+    screenshots.mkdir(exist_ok=True)
+    receipt = receipts / f"{number}_store_receipt.pdf"
+    image = screenshots / f"{number}_screenshot_robot.png"
+    preview = page.locator("#robot-preview-image")
+    preview.locator("img").evaluate_all(
+        "images => Promise.all(images.map(image => image.decode()))"
     )
-    page.fill("#address", str(order["Address"]))
-    page.click("text=Preview")
-
-
-def retry_order_placement(page, error_selector):
-    """Attempt to click the order button again and verify success."""
-    page.click('//*[@id="order"]')
-
-    if not page.is_visible(error_selector, timeout=5000):
-        print("Succesfully placed order after RETRY!")
-    else:
-        print("Retry failed, error still present.")
-
-
-def reset_form_for_next_order(page):
-    """Click 'Order another robot' to reset the form, if the button is visible."""
-
-    if page.is_visible("text=Order another robot", timeout=3000):
-        page.click("text=Order another robot")
-    close_annoying_modal()
-
-
-def close_annoying_modal():
-    """Close any modal dialog, if open."""
-
-    page = browser.page()
-    if page.is_visible("text=OK", timeout=3000):
-        page.click("text=OK")
-
-
-def screenshot_robot(order_number):
-    """Take a screenshot of the page"""
-    screenshots_dir = Path("output/screenshots")
-    screenshots_dir.mkdir(parents=True, exist_ok=True)
-
-    page = browser.page()
-    filename = screenshots_dir / f"{order_number}_screenshot_robot.png"
-    element = page.locator("#robot-preview-image")
-    element.screenshot(path=str(filename))
-
-    return filename
-
-
-def store_receipt_as_pdf(order):
-    """Stores the receipt as a PDF file"""
-    receipts_dir = Path("output/receipts")
-    receipts_dir.mkdir(parents=True, exist_ok=True)
-    page = browser.page()
-    results_html = page.locator("#receipt").inner_html()
-    pdf_filename = receipts_dir / f"{order}_store_receipt.pdf"
-    pdf.html_to_pdf(results_html, str(pdf_filename))
-
-    return pdf_filename
-
-
-def archive_receipts():
-    """Creates a ZIP archive of the receipts and the screenshots."""
-    output_dir = Path("output")
-    receipts_dir = output_dir / "receipts"
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    archive_path = shutil.make_archive(
-        output_dir / "receipts_archive", "zip", root_dir=receipts_dir
-    )
-    print(f"Archive created at: {archive_path}")
-
-
-def embed_screenshot_to_receipt(screenshot, pdf_file):
-    """Appends the screenshot to the PDF receipt."""
-    pdf.add_files_to_pdf(files=[screenshot], target_document=pdf_file, append=True)
-
-
-def get_orders():
-    """Reads the orders from a CSV file into a table."""
-    csv_file_path = "orders.csv"
-    table = pd.read_csv(csv_file_path)
-    return table
-
-
-def open_robot_order_website():
-    browser.goto(website)
+    preview.screenshot(path=str(image))
+    pdf.html_to_pdf(page.locator("#receipt").inner_html(), str(receipt))
+    pdf.add_files_to_pdf(files=[image], target_document=receipt, append=True)
+    return receipt

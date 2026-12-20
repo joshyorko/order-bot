@@ -1,60 +1,40 @@
-# Template: Python - Minimal
+# RobotSpareBin order bot
 
-This template leverages the new [Python framework](https://github.com/robocorp/robocorp), the [libraries](https://github.com/robocorp/robocorp/blob/master/docs/README.md#python-libraries) from to same project as well.
+Run the [RobotSpareBin demo](https://robotsparebinindustries.com/#/robot-order)
+headlessly and save an illustrated PDF for every order in the site's CSV.
 
-The template provides you with the basic structure of a Python project: logging out of the box and controlling your tasks without fiddling with the base Python stuff. The environment contains the most used libraries, so you do not have to start thinking about those right away. 
+## Run
 
-👉 Other templates are available as well via our tooling and on our [Portal](https://robocorp.com/portal/tag/template)
+Use [RCC](https://github.com/joshyorko/rcc/releases) v18.20.0 or newer.
+The first run needs network access for dependencies and Chromium.
 
-## Running
+```sh
+rcc ht vars
+rcc run -t "Run Task" --silent
+```
 
-#### VS Code
-1. Get [Robocorp Code](https://robocorp.com/docs/developer-tools/visual-studio-code/extension-features) -extension for VS Code.
-1. You'll get an easy-to-use side panel and powerful command-palette commands for running, debugging, code completion, docs, etc.
-
-#### Command line
-
-1. [Get RCC v18.20.0 or newer](https://github.com/joshyorko/rcc/releases)
-1. Use the command: `rcc run`
+[Actions Robot Utils](https://github.com/joshyorko/actions/tree/community/robot-utils)
+reports progress and retries in the terminal and in `output/log.html`.
+The bot retries explicit rejections up to eight total attempts per order.
+If the browser closes or a result times out, the task stops. Rerunning starts
+the entire demo batch again.
 
 ## Results
 
-🚀 After running the bot, check out the `log.html` under the `output` -folder.
+- `output/receipts_archive.zip` contains only the last successful batch.
+  A failed run leaves any previous archive in place.
+- `output/receipts/` and `output/screenshots/` hold individual files by
+  order number. These can include files from earlier runs.
 
-## Dependencies
+Receipts include delivery addresses. Review artifacts before sharing.
 
-We strongly recommend getting familiar with adding your dependencies in [conda.yaml](conda.yaml) to control your Python dependencies and the whole Python environment for your automation.
+## Development
 
-<details>
-  <summary>🙋‍♂️ "Why not just pip install...?"</summary>
+[conda.yaml](conda.yaml) uses RCC provider shorthand with Rattler for Conda
+and uv for PyPI. Keep pip installed for RPA.core's system certificate check.
 
-Think of [conda.yaml](conda.yaml) as an equivalent of the requirements.txt, but much better. 👩‍💻 With `conda.yaml`, you are not just controlling your PyPI dependencies; you control the complete Python environment, which makes things repeatable and easy.
+Run the retry tests without submitting orders.
 
-👉 You will probably need to run your code on another machine quite soon, so by using `conda.yaml`:
-- You can avoid `Works on my machine` -cases
-- You do not need to manage Python installations on all the machines
-- You can control exactly which version of Python your automation will run on 
-  - RCC uses Rattler for Conda packages and uv for the PyPI packages listed under `pip:`.
-- No need for venv, pyenv, ... tooling and knowledge sharing inside your team.
-- Define dependencies in conda.yaml, let our tooling do the heavy lifting.
-- You get all the content of [conda-forge](https://prefix.dev/channels/conda-forge) without any extra tooling
-
-> Dive deeper with [these](https://github.com/joshyorko/rcc/blob/main/docs/package-providers.md) resources.
-
-</details>
-<br/>
-
-> The full power of [rpaframework](https://robocorp.com/docs/python/rpa-framework) -libraries is also available on Python as a backup while we implement the new Python libraries.
-
-## What now?
-
-🚀 Now, go get'em
-
-Start writing Python and remember that the AI/LLM's out there are getting really good and creating Python code specifically.
-
-👉 Try out [Robocorp ReMark 💬](https://chat.robocorp.com)
-
-For more information, do not forget to check out the following:
-- [Robocorp Documentation -site](https://robocorp.com/docs)
-- [Portal for more examples](https://robocorp.com/portal)
-- Follow our main [robocorp -repository](https://github.com/robocorp/robocorp) as it is the main location where we developed the libraries and the framework.
+```sh
+rcc task script --silent -- python -m unittest -v test_tasks
+```
