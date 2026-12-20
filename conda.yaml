@@ -5,10 +5,10 @@ rcc:
   channels: [conda-forge]
   dependencies:
     - python=3.10.12
-    - robocorp-truststore=0.8.0
     - pip:
         # RPA.core checks the pip version before enabling the system trust store.
         - pip==23.2.1
+        - truststore==0.10.5
         - rpaframework==28.0.0
         - robocorp-tasks==4.1.1
         - actions-robot-utils==0.1.0
