@@ -2,7 +2,7 @@
 # https://github.com/robocorp/rcc/blob/master/docs/recipes.md#what-is-in-robotyaml
 
 tasks:
-  Run Task:
+  OrderBot:
     shell: python -u -m robocorp.tasks run tasks.py
 
 environmentConfigs:
