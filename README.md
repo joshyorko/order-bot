@@ -14,7 +14,7 @@ The template provides you with the basic structure of a Python project: logging 
 
 #### Command line
 
-1. [Get RCC](https://github.com/robocorp/rcc?tab=readme-ov-file#getting-started)
+1. [Get RCC v18.20.0 or newer](https://github.com/joshyorko/rcc/releases)
 1. Use the command: `rcc run`
 
 ## Results
@@ -34,12 +34,12 @@ Think of [conda.yaml](conda.yaml) as an equivalent of the requirements.txt, but 
 - You can avoid `Works on my machine` -cases
 - You do not need to manage Python installations on all the machines
 - You can control exactly which version of Python your automation will run on 
-  - You'll also control the pip version to avoid dep. resolution changes
+  - RCC uses Rattler for Conda packages and uv for the PyPI packages listed under `pip:`.
 - No need for venv, pyenv, ... tooling and knowledge sharing inside your team.
 - Define dependencies in conda.yaml, let our tooling do the heavy lifting.
 - You get all the content of [conda-forge](https://prefix.dev/channels/conda-forge) without any extra tooling
 
-> Dive deeper with [these](https://github.com/robocorp/rcc/blob/master/docs/recipes.md#what-is-in-condayaml) resources.
+> Dive deeper with [these](https://github.com/joshyorko/rcc/blob/main/docs/package-providers.md) resources.
 
 </details>
 <br/>
